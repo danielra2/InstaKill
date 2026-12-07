@@ -259,18 +259,28 @@ def database_fingerprint(db_path: Path) -> str:
     """sha256 of the table contents in a fixed order (not of the file bytes, which SQLite may vary)."""
     digest = hashlib.sha256()
     with sqlite3.connect(db_path) as conn:
-        for table, order in (("user", "id"), ("post", "id"), ("post_tag", "post_id, tag"),
-                             ('"like"', "user_id, post_id"), ("follow", "follower_id, followee_id")):
-            for row in conn.execute(f"SELECT * FROM {table} ORDER BY {order}"):
+        # Explicit post columns: Week 9 added post.spam_status, which the evaluation does not read,
+        # so adding it must not change the fingerprint of the same data.
+        for table, columns, order in (("user", "*", "id"), ("post", "id, user_id, content, created_at", "id"),
+                                      ("post_tag", "*", "post_id, tag"), ('"like"', "*", "user_id, post_id"),
+                                      ("follow", "*", "follower_id, followee_id")):
+            for row in conn.execute(f"SELECT {columns} FROM {table} ORDER BY {order}"):
                 digest.update(repr(tuple(row)).encode("utf-8"))
     return digest.hexdigest()[:16]
 
 
+# The code the table depends on (the feed strategies, the model, the evaluation itself).
+# Week 9: narrowed from app/ scripts/ models/ so that unrelated features (spam filter, /funnyfy)
+# do not change the table's metadata.
+EVALUATED_CODE = ("app/evaluation", "app/feed", "app/services/feed_service.py",
+                  "app/db/feed_repository.py", "scripts/evaluate.py", "models")
+
+
 def code_commit(repo_root: Path) -> str:
-    """Last commit that changed the evaluated code (app/, scripts/, models/), not the reports:
+    """Last commit that changed the evaluated code (EVALUATED_CODE), not the reports:
     committing the reports afterwards does not change it, so the table stays reproducible."""
     try:
-        out = subprocess.run(["git", "log", "-1", "--format=%h", "--", "app", "scripts", "models"],
+        out = subprocess.run(["git", "log", "-1", "--format=%h", "--", *EVALUATED_CODE],
                              cwd=repo_root, capture_output=True, text=True, timeout=10)
         return out.stdout.strip() or "unknown"
     except (OSError, subprocess.SubprocessError):

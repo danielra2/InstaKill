@@ -226,6 +226,54 @@ The two first files are byte-identical for the same database and arguments.
 Result on the seeded data: `learned` 0.149 vs `popularity` 0.107 mean NDCG@10 over 25 users,
 difference `+0.041 [-0.030, +0.126]`: **unclear** overall, a win only for casual users.
 
+## Week 9: Make it funnier, and two spam filters
+
+- `POST /funnyfy`: a funnier rewrite of a text, from your **local** LLM through tool calling
+  (`propose_rewrite`). A suggestion only, nothing is saved.
+- Spam flagging on `POST /posts` and the new `PATCH /posts/{id}`: every post gets
+  `spam_status` = `ok`, `spam` or `unchecked`. Flagged, never rejected or hidden.
+- `POST /moderation/check`: both filters side by side, with their latency.
+
+Details: [`docs/moderation.md`](docs/moderation.md), [`docs/api-contract.md`](docs/api-contract.md).
+
+### Configuration (environment variables)
+
+| Variable | Meaning | Example |
+|---|---|---|
+| `LLM_URL` | full URL of the chat completions endpoint | LM Studio: `http://localhost:1234/v1/chat/completions`, Ollama: `http://localhost:11434/v1/chat/completions` |
+| `LLM_MODEL` | model name sent to the server | `qwen2.5-3b-instruct` (LM Studio), `qwen2.5:3b` (Ollama) |
+| `LLM_TIMEOUT_SECONDS` | seconds before giving up (default `30`) | `30` |
+| `SPAM_FILTER` | `classifier` (default), `llm` or `off` | `classifier` |
+
+Nothing is hardcoded: without `LLM_URL`/`LLM_MODEL`, `/funnyfy` answers `503` and the `llm`
+filter marks posts `unchecked`. The `classifier` filter downloads `mshenoda/roberta-spam`
+(about 500 MB, once) on the first post. No model file is committed.
+
+```powershell
+# Windows PowerShell, in the same terminal as uvicorn
+$env:LLM_URL = "http://localhost:1234/v1/chat/completions"
+$env:LLM_MODEL = "qwen2.5-3b-instruct"
+$env:SPAM_FILTER = "classifier"
+uvicorn app.main:app --reload
+```
+
+```bash
+# macOS / Linux
+export LLM_URL=http://localhost:1234/v1/chat/completions LLM_MODEL=qwen2.5-3b-instruct SPAM_FILTER=classifier
+uvicorn app.main:app --reload
+```
+
+| Layer | File |
+|---|---|
+| LLM client (stdlib HTTP, no framework) | `app/llm/client.py` |
+| funnyfy service + Pydantic tool schema | `app/services/funnyfy_service.py` |
+| spam filters behind one interface | `app/moderation/spam.py` |
+| which filter / client is used (from env) | `app/api/dependencies.py` |
+| HTTP edge | `app/api/ai.py`, `app/api/social.py` |
+
+Tests inject fake LLM and classifier objects (`tests/fakes_ai.py`, `tests/conftest.py`):
+`pytest` never needs a network or a model.
+
 ## Milestones (see masterplan.md for full details)
 
 W1 Repo+API → W3 CRUD+DB → W4 Feed v0 → W7 Baseline+eval plan → W9 ML+pretrained feature → W11 Profile+optimize → W13 Feature freeze+E2E → W14 Red-team+Demo Day.

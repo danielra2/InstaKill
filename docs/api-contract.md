@@ -4,6 +4,7 @@
 - [`GET /search`](#get-search): **implemented** (Week 3)
 - [`POST /posts`](#post-posts): **implemented** (contract Week 2, code Week 5)
 - [Users, follows, likes](#users-follows-likes-week-5): **implemented** (Week 5)
+- [`PATCH /posts/{id}`, `spam_status`, `POST /funnyfy`, `POST /moderation/check`](#week-9-spam-flagging-and-funnyfy): **implemented** (Week 9)
 
 ## `GET /feed`
 
@@ -195,3 +196,59 @@ No authentication, editing, deleting or listing of posts.
 Missing fields or wrong types give FastAPI's standard `422` `{"detail": [...]}`.
 A like removes the post from that user's feed candidates; a follow raises the
 author's `for_you` affinity.
+
+---
+
+## Week 9: spam flagging and funnyfy
+
+> Status: **implemented** in `app/api/social.py` and `app/api/ai.py`. Configuration: README.
+
+### `spam_status` on every post
+
+Every `Post` body (`POST /posts`, `PATCH /posts/{id}`, `GET /posts/{id}`) now has
+`"spam_status": "ok" | "spam" | "unchecked"`, set by the server's active spam filter
+(`SPAM_FILTER`). Clients cannot set it. A spam post is **created anyway** (`201`) and only
+flagged; if the filter fails the post is created with `unchecked`. Seeded posts are `unchecked`.
+`GET /feed` and `GET /search` are unchanged (they neither return nor use `spam_status`).
+
+```json
+{"id": 25, "user_id": 1, "content": "BUY NOW cheap watches", "created_at": "2026-12-07T18:00:00", "spam_status": "spam"}
+```
+
+### `PATCH /posts/{id}`
+
+Body `{"content": "..."}`, same rules as `POST /posts` (trimmed, 1-280 characters). The new
+content is checked again. `200` the updated `Post`; `404` `{"detail": "Post 999 does not exist."}`;
+`422` empty / too long / missing field.
+
+### `POST /funnyfy`
+
+Request `{"text": "<1..500 characters>"}`. Returns a **suggestion**; nothing is saved.
+
+```json
+{"original": "My cat sleeps a lot.", "rewritten": "My cat is in a long meeting with the couch.", "style": "sarcasm", "model": "qwen2.5-3b-instruct"}
+```
+
+The model must answer by calling the tool `propose_rewrite(rewritten_text, style)` whose
+parameters are generated from a Pydantic schema (`rewritten_text` 1..500 characters, `style`
+one of `pun`, `sarcasm`, `absurd`).
+
+| Status | When | Body |
+|---|---|---|
+| `422` | `text` missing, empty, only whitespace or longer than 500 | FastAPI's `{"detail": [...]}` or `{"detail": "Text must not be empty."}` |
+| `503` | LLM not configured, unreachable, HTTP error, or slower than `LLM_TIMEOUT_SECONDS` | `{"detail": "The language model is unavailable or too slow."}` |
+| `502` | after one retry, still no valid `propose_rewrite` call | `{"detail": "The language model did not return a valid rewrite."}` |
+
+### `POST /moderation/check`
+
+Request `{"text": "<1..2000 characters>"}`. Runs **both** filters, saves nothing.
+
+```json
+{
+  "text": "BUY NOW cheap watches",
+  "classifier": {"verdict": "spam", "latency_ms": 41.3, "error": null},
+  "llm": {"verdict": "spam", "latency_ms": 2140.8, "error": null, "category": "advertising", "reason": "Sells products with urgency."}
+}
+```
+
+A filter that fails gets `"verdict": null` and an `error` message; the other one still answers (`200`).

@@ -52,9 +52,20 @@ def get_connection() -> sqlite3.Connection:
     return conn
 
 
+SPAM_STATUSES = ("ok", "spam", "unchecked")
+
+
 def init_db() -> None:
     with get_connection() as conn:
         conn.executescript(SCHEMA)
+        # Week 9: spam_status on posts. ALTER TABLE so an existing instakill.db keeps its data;
+        # every existing (and every seeded) post starts as 'unchecked'.
+        columns = {row["name"] for row in conn.execute("PRAGMA table_info(post)")}
+        if "spam_status" not in columns:
+            conn.execute(
+                "ALTER TABLE post ADD COLUMN spam_status TEXT NOT NULL DEFAULT 'unchecked' "
+                "CHECK (spam_status IN ('ok', 'spam', 'unchecked'))"
+            )
 
 
 if __name__ == "__main__":

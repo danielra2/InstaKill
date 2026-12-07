@@ -2,10 +2,17 @@
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from pydantic import BaseModel
 
+from app.api.dependencies import get_spam_filter
 from app.db.post_repository import SqlitePostRepository
 from app.db.social_repository import DuplicateError, SqliteSocialRepository
 from app.domain.models import Follow, Like, Post, User
-from app.services.post_service import InvalidPostContentError, PostService, UserNotFoundError
+from app.moderation.spam import SpamFilter
+from app.services.post_service import (
+    InvalidPostContentError,
+    PostNotFoundError,
+    PostService,
+    UserNotFoundError,
+)
 from app.services.social_service import (
     ConflictError,
     InvalidInputError,
@@ -26,6 +33,10 @@ class NewPost(BaseModel):
     content: str
 
 
+class PostUpdate(BaseModel):
+    content: str
+
+
 class NewFollow(BaseModel):
     follower_id: int
     followee_id: int
@@ -40,8 +51,9 @@ def get_social_service() -> SocialService:
     return SocialService(SqliteSocialRepository(), duplicate_error=DuplicateError)
 
 
-def get_post_service() -> PostService:
-    return PostService(SqlitePostRepository())
+def get_post_service(spam_filter: SpamFilter = Depends(get_spam_filter)) -> PostService:
+    # The API does not know WHICH filter is active: it only passes the interface on.
+    return PostService(SqlitePostRepository(), spam_filter=spam_filter)
 
 
 def get_post_repository() -> SqlitePostRepository:
@@ -80,6 +92,17 @@ def create_post(body: NewPost, service: PostService = Depends(get_post_service))
     except InvalidPostContentError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     except UserNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@router.patch("/posts/{post_id}", response_model=Post)
+def update_post(post_id: int, body: PostUpdate, service: PostService = Depends(get_post_service)) -> Post:
+    """Week 9: change the content; the spam_status is computed again."""
+    try:
+        return service.update_post(post_id, body.content)
+    except InvalidPostContentError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except PostNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
 
 
