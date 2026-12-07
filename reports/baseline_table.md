@@ -44,7 +44,7 @@ NDCG@10 per user, mean over users, 95 % paired bootstrap interval over users.
 | bootstrap samples | 2000 |
 | users evaluated | 25 |
 | database fingerprint | bdc8891babaf9e1a |
-| code commit | 06f9e57 |
+| code commit | 1732266 |
 | removed from snapshot | 9716 likes, 804 follows, 4185 post_tags, 1908 posts |
 | lab train period ends (approx.) | 2013-03-16 19:35:31 |
 | lab val period ends (approx.) | 2016-07-10 01:17:01 |
